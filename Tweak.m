@@ -4,6 +4,7 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <dlfcn.h>
+#import <math.h>
 
 static id Obj(id o,const char *n) {
  SEL s=sel_registerName(n);
@@ -82,23 +83,50 @@ static void Poll(void){
  }@catch(NSException *e){NSLog(@"[FlipCall17] %@",e.name);}
 }
 static void (*OriginalSendEvent)(id,SEL,UIEvent *);
+// Restrict taps to the incoming-call UI, not arbitrary SpringBoard windows.
+static BOOL CallSurface(UIView *v){
+ for(UIView *a=v;a;a=a.superview){
+  NSString *n=NSStringFromClass(a.class).lowercaseString;
+  if([n containsString:@"incomingcall"]||[n containsString:@"incomingphone"]||[n containsString:@"callwaiting"]||[n containsString:@"callview"]||[n containsString:@"callcontainer"]||[n containsString:@"callbackground"])return YES;
+  UIResponder *r=a.nextResponder;
+  if([r isKindOfClass:UIViewController.class]){
+   NSString *c=NSStringFromClass(r.class).lowercaseString;
+   if([c containsString:@"incomingcall"]||[c containsString:@"callviewcontroller"]||[c containsString:@"callcontainer"])return YES;
+  }
+ }
+ return NO;
+}
 static BOOL Blank(UITouch *t){
  UIView *v=t.view;UIWindow *w=t.window;
  if(!v||!w||w.hidden||w.alpha<0.9||w.bounds.size.height<UIScreen.mainScreen.bounds.size.height*0.8)return NO;
  CGPoint p=[t locationInView:w];CGFloat h=w.bounds.size.height;
- if(p.y<h*0.76||p.y>h*0.90)return NO;
+ if(p.y<h*0.68||p.y>h-MAX(w.safeAreaInsets.bottom,24.0))return NO;
+ if(!CallSurface(v))return NO;
  for(UIView *a=v;a;a=a.superview)
-  if([a isKindOfClass:UIControl.class]||a.gestureRecognizers.count||[a isKindOfClass:UIScrollView.class])return NO;
+  if([a isKindOfClass:UIControl.class]||[a isKindOfClass:UIScrollView.class])return NO;
+  NSString *n=NSStringFromClass(a.class).lowercaseString;
+  if([n containsString:@"button"]||[n containsString:@"slider"]||[n containsString:@"swipe"]||[n containsString:@"keypad"])return NO;
  return YES;
 }
+static CGPoint touchStart;
+static NSTimeInterval touchStartTime;
+static NSString *touchCall;
 static void SendEvent(id self,SEL cmd,UIEvent *event){
  NSString *cid=nil;
  @try{
-  if(event.type==UIEventTypeTouches&&event.allTouches.count==1&&Setting(@"Tap",YES)){
+  if(event.type==UIEventTypeTouches&&event.allTouches.count==1&&Setting(@"Enabled",YES)&&Setting(@"Tap",YES)){
    UITouch *t=event.allTouches.anyObject;
-   if(t.phase==UITouchPhaseEnded&&t.tapCount==1&&Blank(t))cid=[CallID(Ringing()) copy];
-  }
- }@catch(NSException *e){NSLog(@"[FlipCall17] %@",e.name);}
+   if(t.phase==UITouchPhaseBegan){
+    touchCall=Blank(t)?[CallID(Ringing()) copy]:nil;
+    touchStart=[t locationInView:t.window];touchStartTime=t.timestamp;
+   }else if(t.phase==UITouchPhaseCancelled){touchCall=nil;}
+   else if(t.phase==UITouchPhaseEnded){
+    CGPoint p=[t locationInView:t.window];
+    if(touchCall&&t.timestamp-touchStartTime<0.65&&fabs(p.x-touchStart.x)<15&&fabs(p.y-touchStart.y)<15&&Blank(t)&&[CallID(Ringing()) isEqualToString:touchCall])cid=[touchCall copy];
+    touchCall=nil;
+   }
+  }else if(event.type==UIEventTypeTouches){touchCall=nil;}
+ }@catch(NSException *e){touchCall=nil;NSLog(@"[FlipCall17] %@",e.name);}
  OriginalSendEvent(self,cmd,event);
  if(cid)dispatch_async(dispatch_get_main_queue(),^{Act(@"Tap",cid);});
 }
@@ -115,10 +143,9 @@ __attribute__((constructor)) static void Start(void){
     motion=[CMMotionManager new];
     pollTimer=[NSTimer timerWithTimeInterval:0.2 repeats:YES block:^(__unused NSTimer *timer){Poll();}];
     [[NSRunLoop mainRunLoop] addTimer:pollTimer forMode:NSRunLoopCommonModes];
-   }else{
-    Method m=class_getInstanceMethod(UIApplication.class,@selector(sendEvent:));
-    if(m)OriginalSendEvent=(void*)method_setImplementation(m,(IMP)SendEvent);
    }
+   Method m=class_getInstanceMethod(UIApplication.class,@selector(sendEvent:));
+   if(m)OriginalSendEvent=(void*)method_setImplementation(m,(IMP)SendEvent);
    NSLog(@"[FlipCall17] loaded in %@",bundle);
   });
  }
