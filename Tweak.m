@@ -83,6 +83,8 @@ static void Poll(void){
  }@catch(NSException *e){NSLog(@"[FlipCall17] %@",e.name);}
 }
 static void (*OriginalSendEvent)(id,SEL,UIEvent *);
+static void (*OriginalWindowEvent)(id,SEL,UIEvent *);
+static BOOL inEvent;
 // Restrict taps to the incoming-call UI, not arbitrary SpringBoard windows.
 static BOOL CallSurface(UIView *v){
  if([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.InCallService"])return YES;
@@ -108,13 +110,16 @@ static BOOL Blank(UITouch *t){
 static CGPoint touchStart;
 static NSTimeInterval touchStartTime;
 static NSString *touchCall;
-static void SendEvent(id self,SEL cmd,UIEvent *event){
+static void HandleEvent(id self,SEL cmd,UIEvent *event,void (*original)(id,SEL,UIEvent *)){
+ if(inEvent){original(self,cmd,event);return;}
+ inEvent=YES;
  NSString *cid=nil;
  @try{
   if(event.type==UIEventTypeTouches&&event.allTouches.count==1&&Setting(@"Enabled",YES)&&Setting(@"Tap",YES)){
    UITouch *t=event.allTouches.anyObject;
    if(t.phase==UITouchPhaseBegan){
     touchCall=Blank(t)?[CallID(Ringing()) copy]:nil;
+    if(Blank(t))NSLog(@"[FlipCall17] bottom touch began; ringing=%d",touchCall!=nil);
     touchStart=[t locationInView:t.window];touchStartTime=t.timestamp;
    }else if(t.phase==UITouchPhaseCancelled){touchCall=nil;}
    else if(t.phase==UITouchPhaseEnded){
@@ -124,9 +129,11 @@ static void SendEvent(id self,SEL cmd,UIEvent *event){
    }
   }else if(event.type==UIEventTypeTouches){touchCall=nil;}
  }@catch(NSException *e){touchCall=nil;NSLog(@"[FlipCall17] %@",e.name);}
- OriginalSendEvent(self,cmd,event);
+ @try{original(self,cmd,event);}@finally{inEvent=NO;}
  if(cid)dispatch_async(dispatch_get_main_queue(),^{NSLog(@"[FlipCall17] bottom tap accepted");Act(@"Tap",cid);});
 }
+static void SendEvent(id self,SEL cmd,UIEvent *event){HandleEvent(self,cmd,event,OriginalSendEvent);}
+static void WindowEvent(id self,SEL cmd,UIEvent *event){HandleEvent(self,cmd,event,OriginalWindowEvent);}
 __attribute__((constructor)) static void Start(void){
  @autoreleasepool{
   NSString *bundle=NSBundle.mainBundle.bundleIdentifier;
@@ -148,7 +155,9 @@ __attribute__((constructor)) static void Start(void){
     OriginalSendEvent=(void*)method_getImplementation(m);
     class_replaceMethod(cls,selector,(IMP)SendEvent,method_getTypeEncoding(m));
    }
-   NSLog(@"[FlipCall17] loaded in %@",bundle);
+   Method wm=class_getInstanceMethod(UIWindow.class,selector);
+   if(wm)OriginalWindowEvent=(void*)method_setImplementation(wm,(IMP)WindowEvent);
+   NSLog(@"[FlipCall17] loaded in %@; app hook=%d window hook=%d",bundle,m!=NULL,wm!=NULL);
   });
  }
 }
