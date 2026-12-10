@@ -85,14 +85,10 @@ static void Poll(void){
 static void (*OriginalSendEvent)(id,SEL,UIEvent *);
 // Restrict taps to the incoming-call UI, not arbitrary SpringBoard windows.
 static BOOL CallSurface(UIView *v){
- for(UIView *a=v;a;a=a.superview){
-  NSString *n=NSStringFromClass(a.class).lowercaseString;
-  if([n containsString:@"incomingcall"]||[n containsString:@"incomingphone"]||[n containsString:@"callwaiting"]||[n containsString:@"callview"]||[n containsString:@"callcontainer"]||[n containsString:@"callbackground"])return YES;
-  UIResponder *r=a.nextResponder;
-  if([r isKindOfClass:UIViewController.class]){
-   NSString *c=NSStringFromClass(r.class).lowercaseString;
-   if([c containsString:@"incomingcall"]||[c containsString:@"callviewcontroller"]||[c containsString:@"callcontainer"])return YES;
-  }
+ if([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.InCallService"])return YES;
+ for(UIResponder *r=v;r;r=r.nextResponder){
+  NSString *n=NSStringFromClass(r.class).lowercaseString;
+  if([n containsString:@"incomingcall"]||[n containsString:@"incomingphone"]||[n containsString:@"callwaiting"]||[n containsString:@"callview"]||[n containsString:@"callcontainer"]||[n containsString:@"callbackground"]||[n containsString:@"callalert"]||[n containsString:@"callpresentation"])return YES;
  }
  return NO;
 }
@@ -100,12 +96,12 @@ static BOOL Blank(UITouch *t){
  UIView *v=t.view;UIWindow *w=t.window;
  if(!v||!w||w.hidden||w.alpha<0.9||w.bounds.size.height<UIScreen.mainScreen.bounds.size.height*0.8)return NO;
  CGPoint p=[t locationInView:w];CGFloat h=w.bounds.size.height;
- if(p.y<h*0.68||p.y>h-MAX(w.safeAreaInsets.bottom,24.0))return NO;
+ if(p.y<h*0.65||p.y>h-MAX(w.safeAreaInsets.bottom,24.0))return NO;
  if(!CallSurface(v))return NO;
  for(UIView *a=v;a;a=a.superview){
   if([a isKindOfClass:UIControl.class]||[a isKindOfClass:UIScrollView.class])return NO;
   NSString *n=NSStringFromClass(a.class).lowercaseString;
-  if([n containsString:@"button"]||[n containsString:@"slider"]||[n containsString:@"swipe"]||[n containsString:@"keypad"])return NO;
+  if([n containsString:@"button"]||[n containsString:@"slider"]||[n containsString:@"keypad"])return NO;
  }
  return YES;
 }
@@ -129,7 +125,7 @@ static void SendEvent(id self,SEL cmd,UIEvent *event){
   }else if(event.type==UIEventTypeTouches){touchCall=nil;}
  }@catch(NSException *e){touchCall=nil;NSLog(@"[FlipCall17] %@",e.name);}
  OriginalSendEvent(self,cmd,event);
- if(cid)dispatch_async(dispatch_get_main_queue(),^{Act(@"Tap",cid);});
+ if(cid)dispatch_async(dispatch_get_main_queue(),^{NSLog(@"[FlipCall17] bottom tap accepted");Act(@"Tap",cid);});
 }
 __attribute__((constructor)) static void Start(void){
  @autoreleasepool{
@@ -145,8 +141,13 @@ __attribute__((constructor)) static void Start(void){
     pollTimer=[NSTimer timerWithTimeInterval:0.2 repeats:YES block:^(__unused NSTimer *timer){Poll();}];
     [[NSRunLoop mainRunLoop] addTimer:pollTimer forMode:NSRunLoopCommonModes];
    }
-   Method m=class_getInstanceMethod(UIApplication.class,@selector(sendEvent:));
-   if(m)OriginalSendEvent=(void*)method_setImplementation(m,(IMP)SendEvent);
+   Class cls=object_getClass(UIApplication.sharedApplication);
+   SEL selector=@selector(sendEvent:);
+   Method m=class_getInstanceMethod(cls,selector);
+   if(m){
+    OriginalSendEvent=(void*)method_getImplementation(m);
+    class_replaceMethod(cls,selector,(IMP)SendEvent,method_getTypeEncoding(m));
+   }
    NSLog(@"[FlipCall17] loaded in %@",bundle);
   });
  }
