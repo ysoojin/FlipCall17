@@ -102,10 +102,11 @@ static BOOL Blank(UITouch *t){
  CGPoint p=[t locationInView:w];CGFloat h=w.bounds.size.height;
  if(p.y<h*0.68||p.y>h-MAX(w.safeAreaInsets.bottom,24.0))return NO;
  if(!CallSurface(v))return NO;
- for(UIView *a=v;a;a=a.superview)
+ for(UIView *a=v;a;a=a.superview){
   if([a isKindOfClass:UIControl.class]||[a isKindOfClass:UIScrollView.class])return NO;
   NSString *n=NSStringFromClass(a.class).lowercaseString;
   if([n containsString:@"button"]||[n containsString:@"slider"]||[n containsString:@"swipe"]||[n containsString:@"keypad"])return NO;
+ }
  return YES;
 }
 static CGPoint touchStart;
