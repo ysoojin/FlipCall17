@@ -1,0 +1,9 @@
+Package: com.local.flipcall17
+Name: FlipCall17
+Version: 0.1.0
+Architecture: iphoneos-arm64e
+Description: Experimental incoming-call flip and tap controls for iOS 17.
+Maintainer: Local developer
+Author: Local developer
+Section: Tweaks
+Depends: mobilesubstrate, firmware (>= 17.0), firmware (<< 18.0)
