@@ -29,6 +29,9 @@ static BOOL Setting(NSString *key,BOOL fallback){
  id value=CFBridgingRelease(v);
  return [value isKindOfClass:NSNumber.class]?[value boolValue]:fallback;
 }
+static void SettingsChanged(CFNotificationCenterRef center, void *observer, CFStringRef name, const void *object, CFDictionaryRef info) {
+ dispatch_async(dispatch_get_main_queue(), ^{ CFPreferencesAppSynchronize(CFSTR("com.local.flipcall17")); });
+}
 static NSString *lastMuted;
 static NSTimeInterval lastAction;
 static void Act(NSString *source,NSString *expected){
@@ -105,6 +108,7 @@ __attribute__((constructor)) static void Start(void){
   BOOL sb=[bundle isEqualToString:@"com.apple.springboard"];
   BOOL incall=[bundle isEqualToString:@"com.apple.InCallService"];
   if(!sb&&!incall)return;
+  CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, SettingsChanged, CFSTR("com.local.flipcall17/settingschanged"), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
   dlopen("/System/Library/PrivateFrameworks/TelephonyUtilities.framework/TelephonyUtilities",RTLD_LAZY);
   dispatch_async(dispatch_get_main_queue(),^{
    if(sb){

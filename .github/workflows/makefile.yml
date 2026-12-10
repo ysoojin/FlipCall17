@@ -10,8 +10,6 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check source
-        run: test -f Tweak.m
       - name: Install dependencies
         run: brew install ldid make dpkg
       - name: Setup RootHide Theos
@@ -27,33 +25,3 @@ jobs:
           name: FlipCall17-RootHide
           path: packages/*.deb
           if-no-files-found: error
-  publish-v010:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      actions: read
-    concurrency: flipcall17-release-v010
-    steps:
-      - name: Publish tested v0.1.0 package
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if gh release view v0.1.0 >/dev/null 2>&1; then
-            echo "Release already exists"
-            exit 0
-          fi
-          gh run download 48641620663 --name FlipCall17-RootHide --dir release-package
-          shopt -s nullglob
-          packages=(release-package/*.deb)
-          test "${#packages[@]}" -eq 1
-          test "$(dpkg-deb -f "${packages[0]}" Version)" = "0.1.0"
-          test "$(dpkg-deb -f "${packages[0]}" Architecture)" = "iphoneos-arm64e"
-          sha256sum "${packages[0]}" > release-package/SHA256SUMS.txt
-          gh release create v0.1.0 "${packages[0]}" release-package/SHA256SUMS.txt \
-            --target 2dc6b0d7d06576625b4ebea7491edb5e78307332 \
-            --title "FlipCall17 v0.1.0 — RootHide" \
-            --notes "첫 공개 버전. iOS 17.0 Dopamine RootHide에서 사용자 실기기 작동 확인. 뒤집기 및 수신 화면 하단 터치로 무음 요청. 거절 기능 기본 OFF. 설정 GUI 미구현. 다른 iOS 및 기종 호환성은 미검증. 기존 CallSilent와 독립적인 구현입니다." \
-            --latest

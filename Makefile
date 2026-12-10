@@ -8,3 +8,6 @@ FlipCall17_FILES = Tweak.m
 FlipCall17_CFLAGS = -fobjc-arc
 FlipCall17_FRAMEWORKS = Foundation UIKit CoreMotion
 include $(THEOS_MAKE_PATH)/tweak.mk
+
+SUBPROJECTS += flipcall17prefs
+include $(THEOS_MAKE_PATH)/aggregate.mk
