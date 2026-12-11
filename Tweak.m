@@ -182,11 +182,12 @@ static void HandleEvent(id self,SEL cmd,UIEvent *event,void (*original)(id,SEL,U
     double distance=hypot(p.x-touchStart.x,p.y-touchStart.y);
     NSString *current=CallID(Ringing());
     BOOL same=touchCall&&[current isEqualToString:touchCall];
-    BOOL zone=Blank(t);
+    // UIKit may detach the view/window at touch end; eligibility was verified at touch begin.
+    BOOL zone=touchCall!=nil;
     BOOL validTime=elapsed>=0&&elapsed<=1.0;
     BOOL validMove=!touchMoved&&distance<=30;
     if(same&&zone&&validTime&&validMove)cid=[current copy];
-    if(current)Trace([NSString stringWithFormat:@"touch ended: accepted=%d tracked=%d sameCall=%d zone=%d timeOK=%d moveOK=%d",cid!=nil,touchCall!=nil,same,zone,validTime,validMove]);
+    if(current)Trace([NSString stringWithFormat:@"touch ended: accepted=%d tracked=%d sameCall=%d startZone=%d timeOK=%d moveOK=%d",cid!=nil,touchCall!=nil,same,zone,validTime,validMove]);
     touchCall=nil;
    }
   }
