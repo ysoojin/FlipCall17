@@ -57,5 +57,5 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release already exists; keeping existing assets."
           else
-            gh release create "$tag" "${files[0]}" release-package/SHA256SUMS.txt --target "$RELEASE_SHA" --title "FlipCall17 $tag" --notes "RootHide build. Window touch detection update. Bottom tap remains under device testing; decline is disabled by default." --latest
+            gh release create "$tag" "${files[0]}" release-package/SHA256SUMS.txt --target "$RELEASE_SHA" --title "FlipCall17 $tag" --notes "RootHide build. Removes diagnostic logging and its Settings switch. Flip and bottom tap behavior retained from user-tested v0.1.9. Decline is disabled by default and remains unverified." --latest
           fi

@@ -5,10 +5,6 @@
 #import <objc/message.h>
 #import <dlfcn.h>
 #import <math.h>
-#import <fcntl.h>
-#import <unistd.h>
-#import <sys/stat.h>
-#import <errno.h>
 
 static id Obj(id o,const char *n) {
  SEL s=sel_registerName(n);
@@ -34,25 +30,8 @@ static BOOL Setting(NSString *key,BOOL fallback){
  id value=CFBridgingRelease(v);
  return [value isKindOfClass:NSNumber.class]?[value boolValue]:fallback;
 }
-// Opt-in diagnostics: no caller identifiers, phone numbers, or touch coordinates.
-static void Trace(NSString *message){
- if(!Setting(@"Debug",NO))return;
- NSString *bundle=NSBundle.mainBundle.bundleIdentifier;
- NSString *name=[bundle isEqualToString:@"com.apple.springboard"]?@"SpringBoard":@"InCallService";
- NSString *path=[@"/var/mobile/Media" stringByAppendingPathComponent:[NSString stringWithFormat:@"FlipCall17-%@.log",name]];
- int fd=open(path.fileSystemRepresentation,O_WRONLY|O_CREAT|O_APPEND|O_NOFOLLOW,0600);
- if(fd<0){NSLog(@"[FlipCall17] log open failed: %d",errno);return;}
- struct stat st;
- if(fstat(fd,&st)==0 && S_ISREG(st.st_mode)){
-  if(st.st_size>65536)ftruncate(fd,0);
-  NSString *line=[NSString stringWithFormat:@"%@ %@\n",NSDate.date,message];
-  NSData *data=[line dataUsingEncoding:NSUTF8StringEncoding];
-  (void)write(fd,data.bytes,data.length);
- }
- close(fd);
-}
 static void SettingsChanged(CFNotificationCenterRef center, void *observer, CFStringRef name, const void *object, CFDictionaryRef info) {
- dispatch_async(dispatch_get_main_queue(), ^{ CFPreferencesAppSynchronize(CFSTR("com.local.flipcall17")); Trace(@"settings changed"); });
+ dispatch_async(dispatch_get_main_queue(), ^{ CFPreferencesAppSynchronize(CFSTR("com.local.flipcall17"));  });
 }
 static NSString *lastMuted;
 static NSTimeInterval lastAction;
@@ -60,7 +39,7 @@ static void Act(NSString *source,NSString *expected){
  @try{
   if(!Setting(@"Enabled",YES)||!Setting(source,YES))return;
   id c=Ringing(); NSString *cid=CallID(c);
-  if(!cid||![cid isEqualToString:expected]){Trace(@"action: no matching incoming call");return;}
+  if(!cid||![cid isEqualToString:expected]){return;}
   NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
   if(now-lastAction<1.0)return;
   BOOL muted=Flag(c,"shouldSuppressRingtone");
@@ -74,10 +53,10 @@ static void Act(NSString *source,NSString *expected){
   SEL suppress=sel_registerName("suppressRingtone"), setter=sel_registerName("setShouldSuppressRingtone:");
   if([c respondsToSelector:suppress])((void(*)(id,SEL))objc_msgSend)(c,suppress);
   else if([c respondsToSelector:setter])((void(*)(id,SEL,BOOL))objc_msgSend)(c,setter,YES);
-  else {Trace(@"action: no mute selector");NSLog(@"[FlipCall17] No supported mute selector");return;}
+  else {return;}
   lastMuted=[cid copy];lastAction=now;
-  Trace([NSString stringWithFormat:@"action: mute requested (%@)",source]);NSLog(@"[FlipCall17] mute requested");
- }@catch(NSException *e){NSLog(@"[FlipCall17] %@",e.name);}
+  
+ }@catch(NSException *e){}
 }
 static CMMotionManager *motion;
 static NSTimer *pollTimer;
@@ -91,7 +70,7 @@ static void Poll(void){
    if(motion.deviceMotionActive)[motion stopDeviceMotionUpdates];
    motionCall=nil;armed=NO;upSamples=downSamples=0;if(!cid)lastMuted=nil;return;
   }
-  if(![motionCall isEqualToString:cid]){Trace(@"poll: incoming call detected");motionCall=[cid copy];armed=NO;upSamples=downSamples=0;}
+  if(![motionCall isEqualToString:cid]){motionCall=[cid copy];armed=NO;upSamples=downSamples=0;}
   if(!motion.deviceMotionAvailable)return;
   if(!motion.deviceMotionActive){motion.deviceMotionUpdateInterval=0.1;[motion startDeviceMotionUpdates];return;}
   CMDeviceMotion *sample=motion.deviceMotion;
@@ -101,7 +80,7 @@ static void Poll(void){
   downSamples=z>0.75?MIN(downSamples+1,3):0;
   if(upSamples>=3)armed=YES;
   if(armed&&downSamples>=3){armed=NO;upSamples=downSamples=0;Act(@"Flip",cid);}
- }@catch(NSException *e){NSLog(@"[FlipCall17] %@",e.name);}
+ }@catch(NSException *e){}
 }
 static void (*OriginalSendEvent)(id,SEL,UIEvent *);
 static void (*OriginalWindowEvent)(id,SEL,UIEvent *);
@@ -129,7 +108,7 @@ static BOOL Blank(UITouch *t){
   CGRect bounds=w.screen.coordinateSpace.bounds;
   CGFloat bottom=CGRectGetMaxY(bounds),height=CGRectGetHeight(bounds);
   BOOL allowed=height>0 && point.y>=bottom-height*0.25 && point.y<=bottom && point.x>=CGRectGetMinX(bounds)+16 && point.x<=CGRectGetMaxX(bounds)-16;
-  Trace([NSString stringWithFormat:@"system gesture: lower zone=%d",allowed]);
+  
   return allowed;
  }
  if(w.hidden||w.alpha<0.9||w.bounds.size.height<UIScreen.mainScreen.bounds.size.height*0.8)return NO;
@@ -171,11 +150,11 @@ static void HandleEvent(id self,SEL cmd,UIEvent *event,void (*original)(id,SEL,U
     touchStart=ScreenPoint(t);
     touchStartTime=NSProcessInfo.processInfo.systemUptime;
     touchMoved=NO;
-    if(ringing)Trace([NSString stringWithFormat:@"touch began: eligible=%d count=%lu",blank,(unsigned long)event.allTouches.count]);
+
    }else if(t&&t.phase==UITouchPhaseMoved&&touchCall){
     CGPoint p=ScreenPoint(t);
     if(hypot(p.x-touchStart.x,p.y-touchStart.y)>30)touchMoved=YES;
-   }else if(t&&t.phase==UITouchPhaseCancelled){touchCall=nil;Trace(@"touch cancelled");}
+   }else if(t&&t.phase==UITouchPhaseCancelled){touchCall=nil;}
    else if(t&&t.phase==UITouchPhaseEnded){
     CGPoint p=ScreenPoint(t);
     double elapsed=NSProcessInfo.processInfo.systemUptime-touchStartTime;
@@ -187,13 +166,13 @@ static void HandleEvent(id self,SEL cmd,UIEvent *event,void (*original)(id,SEL,U
     BOOL validTime=elapsed>=0&&elapsed<=1.0;
     BOOL validMove=!touchMoved&&distance<=30;
     if(same&&zone&&validTime&&validMove)cid=[current copy];
-    if(current)Trace([NSString stringWithFormat:@"touch ended: accepted=%d tracked=%d sameCall=%d startZone=%d timeOK=%d moveOK=%d",cid!=nil,touchCall!=nil,same,zone,validTime,validMove]);
+
     touchCall=nil;
    }
   }
- }@catch(NSException *e){touchCall=nil;Trace([NSString stringWithFormat:@"touch error: %@",e.name]);}
+ }@catch(NSException *e){touchCall=nil;}
  @try{original(self,cmd,event);}@finally{inEvent=NO;}
- if(cid)dispatch_async(dispatch_get_main_queue(),^{Trace(@"bottom tap accepted");Act(@"Tap",cid);});
+ if(cid)dispatch_async(dispatch_get_main_queue(),^{Act(@"Tap",cid);});
 }
 static void SendEvent(id self,SEL cmd,UIEvent *event){HandleEvent(self,cmd,event,OriginalSendEvent);}
 static void WindowEvent(id self,SEL cmd,UIEvent *event){HandleEvent(self,cmd,event,OriginalWindowEvent);}
@@ -220,8 +199,8 @@ __attribute__((constructor)) static void Start(void){
    }
    Method wm=class_getInstanceMethod(UIWindow.class,selector);
    if(wm)OriginalWindowEvent=(void*)method_setImplementation(wm,(IMP)WindowEvent);
-   Trace([NSString stringWithFormat:@"loaded: app hook=%d window hook=%d",m!=NULL,wm!=NULL]);
-   NSLog(@"[FlipCall17] loaded in %@; app hook=%d window hook=%d",bundle,m!=NULL,wm!=NULL);
+   
+   
   });
  }
 }
