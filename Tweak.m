@@ -117,7 +117,22 @@ static BOOL CallSurface(UIView *v){
 }
 static BOOL Blank(UITouch *t){
  UIView *v=t.view;UIWindow *w=t.window;
- if(!v||!w||w.hidden||w.alpha<0.9||w.bounds.size.height<UIScreen.mainScreen.bounds.size.height*0.8)return NO;
+ if(!v||!w)return NO;
+ // iOS 17 delivers the tested taps through the system gesture overlay.
+ // Observe only during a ringing call; never consume or cancel system events.
+ BOOL systemGesture=[NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.springboard"] &&
+  [NSStringFromClass(v.class) isEqualToString:@"UISystemGestureView"] &&
+  [NSStringFromClass(w.class) isEqualToString:@"_UISystemGestureWindow"];
+ if(systemGesture){
+  if(!Ringing())return NO;
+  CGPoint point=[w convertPoint:[t locationInView:w] toCoordinateSpace:w.screen.coordinateSpace];
+  CGRect bounds=w.screen.coordinateSpace.bounds;
+  CGFloat bottom=CGRectGetMaxY(bounds),height=CGRectGetHeight(bounds);
+  BOOL allowed=height>0 && point.y>=bottom-height*0.25 && point.y<=bottom && point.x>=CGRectGetMinX(bounds)+16 && point.x<=CGRectGetMaxX(bounds)-16;
+  Trace([NSString stringWithFormat:@"system gesture: lower zone=%d",allowed]);
+  return allowed;
+ }
+ if(w.hidden||w.alpha<0.9||w.bounds.size.height<UIScreen.mainScreen.bounds.size.height*0.8)return NO;
  CGPoint p=[t locationInView:w];CGFloat h=w.bounds.size.height;
  if(p.y<h*0.65||p.y>h-MAX(w.safeAreaInsets.bottom,24.0))return NO;
  if(!CallSurface(v))return NO;
@@ -157,7 +172,7 @@ static void HandleEvent(id self,SEL cmd,UIEvent *event,void (*original)(id,SEL,U
   }else if(event.type==UIEventTypeTouches){touchCall=nil;}
  }@catch(NSException *e){touchCall=nil;NSLog(@"[FlipCall17] %@",e.name);}
  @try{original(self,cmd,event);}@finally{inEvent=NO;}
- if(cid)dispatch_async(dispatch_get_main_queue(),^{NSLog(@"[FlipCall17] bottom tap accepted");Act(@"Tap",cid);});
+ if(cid)dispatch_async(dispatch_get_main_queue(),^{Trace(@"bottom tap accepted");NSLog(@"[FlipCall17] bottom tap accepted");Act(@"Tap",cid);});
 }
 static void SendEvent(id self,SEL cmd,UIEvent *event){HandleEvent(self,cmd,event,OriginalSendEvent);}
 static void WindowEvent(id self,SEL cmd,UIEvent *event){HandleEvent(self,cmd,event,OriginalWindowEvent);}
