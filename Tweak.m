@@ -146,33 +146,53 @@ static BOOL Blank(UITouch *t){
 static CGPoint touchStart;
 static NSTimeInterval touchStartTime;
 static NSString *touchCall;
+static BOOL touchMoved;
+static CGPoint ScreenPoint(UITouch *t){
+ UIWindow *w=t.window;
+ return w?[w convertPoint:[t locationInView:w] toCoordinateSpace:w.screen.coordinateSpace]:CGPointZero;
+}
 static void HandleEvent(id self,SEL cmd,UIEvent *event,void (*original)(id,SEL,UIEvent *)){
  if(inEvent){original(self,cmd,event);return;}
  inEvent=YES;
  NSString *cid=nil;
  @try{
-  if(event.type==UIEventTypeTouches&&event.allTouches.count==1&&Setting(@"Enabled",YES)&&Setting(@"Tap",YES)){
-   UITouch *t=event.allTouches.anyObject;
-   if(t.phase==UITouchPhaseBegan){
+  if(event.type==UIEventTypeTouches&&Setting(@"Enabled",YES)&&Setting(@"Tap",YES)){
+   UITouch *t=nil;
+   NSUInteger active=0;
+   for(UITouch *candidate in event.allTouches){
+    if(candidate.phase==UITouchPhaseBegan||candidate.phase==UITouchPhaseMoved||candidate.phase==UITouchPhaseStationary)active++;
+    if(candidate.phase==UITouchPhaseBegan||candidate.phase==UITouchPhaseEnded||candidate.phase==UITouchPhaseMoved||candidate.phase==UITouchPhaseCancelled)t=candidate;
+   }
+   if(active>1){touchCall=nil;touchMoved=YES;}
+   else if(t&&t.phase==UITouchPhaseBegan){
     NSString *ringing=CallID(Ringing());
     BOOL blank=Blank(t);
-    if(ringing || ([NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.InCallService"] && Setting(@"Debug",NO))){
-      Trace([NSString stringWithFormat:@"touch began: source=%@ ringing=%d eligible=%d view=%@ window=%@", self && [self isKindOfClass:UIWindow.class]?@"window":@"app",ringing!=nil,blank,NSStringFromClass(t.view.class),NSStringFromClass(t.window.class)]);
-    }
     touchCall=blank?[ringing copy]:nil;
-    if(Blank(t))NSLog(@"[FlipCall17] bottom touch began; ringing=%d",touchCall!=nil);
-    touchStart=[t locationInView:t.window];touchStartTime=t.timestamp;
-   }else if(t.phase==UITouchPhaseCancelled){touchCall=nil;}
-   else if(t.phase==UITouchPhaseEnded){
-    CGPoint p=[t locationInView:t.window];
-    if(touchCall&&t.timestamp-touchStartTime<0.65&&fabs(p.x-touchStart.x)<15&&fabs(p.y-touchStart.y)<15&&Blank(t)&&[CallID(Ringing()) isEqualToString:touchCall])cid=[touchCall copy];
-    if(touchCall || CallID(Ringing()))Trace([NSString stringWithFormat:@"touch ended: accepted=%d",cid!=nil]);
+    touchStart=ScreenPoint(t);
+    touchStartTime=NSProcessInfo.processInfo.systemUptime;
+    touchMoved=NO;
+    if(ringing)Trace([NSString stringWithFormat:@"touch began: eligible=%d count=%lu",blank,(unsigned long)event.allTouches.count]);
+   }else if(t&&t.phase==UITouchPhaseMoved&&touchCall){
+    CGPoint p=ScreenPoint(t);
+    if(hypot(p.x-touchStart.x,p.y-touchStart.y)>30)touchMoved=YES;
+   }else if(t&&t.phase==UITouchPhaseCancelled){touchCall=nil;Trace(@"touch cancelled");}
+   else if(t&&t.phase==UITouchPhaseEnded){
+    CGPoint p=ScreenPoint(t);
+    double elapsed=NSProcessInfo.processInfo.systemUptime-touchStartTime;
+    double distance=hypot(p.x-touchStart.x,p.y-touchStart.y);
+    NSString *current=CallID(Ringing());
+    BOOL same=touchCall&&[current isEqualToString:touchCall];
+    BOOL zone=Blank(t);
+    BOOL validTime=elapsed>=0&&elapsed<=1.0;
+    BOOL validMove=!touchMoved&&distance<=30;
+    if(same&&zone&&validTime&&validMove)cid=[current copy];
+    if(current)Trace([NSString stringWithFormat:@"touch ended: accepted=%d tracked=%d sameCall=%d zone=%d timeOK=%d moveOK=%d",cid!=nil,touchCall!=nil,same,zone,validTime,validMove]);
     touchCall=nil;
    }
-  }else if(event.type==UIEventTypeTouches){touchCall=nil;}
- }@catch(NSException *e){touchCall=nil;NSLog(@"[FlipCall17] %@",e.name);}
+  }
+ }@catch(NSException *e){touchCall=nil;Trace([NSString stringWithFormat:@"touch error: %@",e.name]);}
  @try{original(self,cmd,event);}@finally{inEvent=NO;}
- if(cid)dispatch_async(dispatch_get_main_queue(),^{Trace(@"bottom tap accepted");NSLog(@"[FlipCall17] bottom tap accepted");Act(@"Tap",cid);});
+ if(cid)dispatch_async(dispatch_get_main_queue(),^{Trace(@"bottom tap accepted");Act(@"Tap",cid);});
 }
 static void SendEvent(id self,SEL cmd,UIEvent *event){HandleEvent(self,cmd,event,OriginalSendEvent);}
 static void WindowEvent(id self,SEL cmd,UIEvent *event){HandleEvent(self,cmd,event,OriginalWindowEvent);}
