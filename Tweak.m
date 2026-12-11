@@ -39,7 +39,7 @@ static void Trace(NSString *message){
  if(!Setting(@"Debug",NO))return;
  NSString *bundle=NSBundle.mainBundle.bundleIdentifier;
  NSString *name=[bundle isEqualToString:@"com.apple.springboard"]?@"SpringBoard":@"InCallService";
- NSString *path=[@"/var/mobile/Library/Preferences" stringByAppendingPathComponent:[NSString stringWithFormat:@"FlipCall17-%@.log",name]];
+ NSString *path=[@"/var/mobile/Media" stringByAppendingPathComponent:[NSString stringWithFormat:@"FlipCall17-%@.log",name]];
  int fd=open(path.fileSystemRepresentation,O_WRONLY|O_CREAT|O_APPEND|O_NOFOLLOW,0600);
  if(fd<0){NSLog(@"[FlipCall17] log open failed: %d",errno);return;}
  struct stat st;
